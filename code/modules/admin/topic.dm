@@ -1603,6 +1603,12 @@
 		else
 			jobs += "<td width='20%'><a href='?src=\ref[src];jobban3=Vox Raider;jobban4=\ref[M]'>Vox&nbsp;Raider</a></td>"
 
+		//Clockwork Cultist
+		if(jobban_isbanned(M, CLOCKCULTIST) || isbanned_dept)
+			jobs += "<td width='20%'><a href='?src=\ref[src];jobban3=[CLOCKCULTIST];jobban4=\ref[M]'><font color=red>Clockwork&nbsp;Cultist</font></a></td>"
+		else
+			jobs += "<td width='20%'><a href='?src=\ref[src];jobban3=[CLOCKCULTIST];jobban4=\ref[M]'>Clockwork&nbsp;Cultist</a></td>"
+
 /*		//Malfunctioning AI	//Removed Malf-bans because they're a pain to impliment
 		if(jobban_isbanned(M, "malf AI") || isbanned_dept)
 			jobs += "<td width='20%'><a href='?src=\ref[src];jobban3=malf AI;jobban4=\ref[M]'><font color=red>[replacetext("Malf AI", " ", "&nbsp")]</font></a></td>"

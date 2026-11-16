@@ -31,6 +31,10 @@ a:visited {color: #b76ff5;}
 .deadsay {color: #e2c1ff;}
 .cult {color: #aa1c1c;}
 .sinister {color: #9662b1;}
+.brass, .heavy_brass, .large_brass, .big_brass, .ratvar {color: #E0A82E;}
+.alloy, .heavy_alloy, .large_alloy, .nezbere, .nezbere_small, .nezbere_large {color: #9AA3AD;}
+.sevtug, .sevtug_small, .sevtug_large {color: #DD55DD;}
+.neovgre, .neovgre_small, .neovgre_large {color: #D4335A;}
 .grey, .skeleton {color: #817e7e;}
 .mushroom {color: #ab62b1;}
 .gutter	{color: #ab62b1; font-style: italic;}

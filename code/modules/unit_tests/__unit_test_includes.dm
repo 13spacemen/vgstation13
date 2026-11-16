@@ -3,6 +3,7 @@
 #include "autolathe.dm"
 #include "borer.dm"
 #include "circuitboards.dm"
+#include "clockcult.dm"
 #include "dna_and_disabilities.dm"
 #include "dynamic_mode.dm"
 #include "examine.dm"

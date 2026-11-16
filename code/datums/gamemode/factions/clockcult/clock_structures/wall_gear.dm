@@ -1,0 +1,73 @@
+//A massive gear, effectively a girder for clocks.
+/obj/structure/destructible/clockwork/wall_gear
+	name = "massive gear"
+	icon_state = "wall_gear"
+	unanchored_icon = "wall_gear"
+	max_integrity = 100
+	layer = BELOW_OBJ_LAYER
+	construction_value = 3
+	desc = "A massive brass gear. You could probably secure or unsecure it with a wrench, or just climb over it."
+	break_message = "<span class='warning'>The gear breaks apart into shards of alloy!</span>"
+	debris = list(/obj/item/clockwork/alloy_shards/large = 1, \
+	/obj/item/clockwork/alloy_shards/medium = 4, \
+	/obj/item/clockwork/alloy_shards/small = 2) //slightly more debris than the default, totals 26 alloy
+
+/obj/structure/destructible/clockwork/wall_gear/displaced
+	anchored = FALSE
+
+/obj/structure/destructible/clockwork/wall_gear/New()
+	. = ..()
+	new /obj/effect/temp_visual/ratvar/gear(get_turf(src))
+
+/obj/structure/destructible/clockwork/wall_gear/emp_act(severity)
+	return
+
+/obj/structure/destructible/clockwork/wall_gear/attackby(obj/item/I, mob/user, params)
+	if(iswrench(I))
+		default_unfasten_wrench(user, I, 10)
+		return 1
+	else if(isscrewdriver(I))
+		if(anchored)
+			to_chat(user, "<span class='warning'>[src] needs to be unsecured to disassemble it!</span>")
+		else
+			playsound(src, 'sound/items/Screwdriver.ogg', 100, 1)
+			user.visible_message("<span class='warning'>[user] starts to disassemble [src].</span>", "<span class='notice'>You start to disassemble [src]...</span>")
+			if(clock_do_after(user, 30*I.toolspeed, src) && !anchored)
+				to_chat(user, "<span class='notice'>You disassemble [src].</span>")
+				deconstruct(TRUE)
+		return 1
+	else if(istype(I, /obj/item/stack/sheet/brass))
+		var/obj/item/stack/sheet/brass/W = I
+		if(W.amount < 1)
+			to_chat(user, "<span class='warning'>You need one brass sheet to do this!</span>")
+			return
+		if(!anchored)
+			to_chat(user, "<span class='warning'>[src] needs to be secured to the floor to build a wall around it!</span>")
+			return
+		var/turf/T = get_turf(src)
+		if(iswallturf(T))
+			to_chat(user, "<span class='warning'>There is already a wall present!</span>")
+			return
+		if(!isfloorturf(T))
+			to_chat(user, "<span class='warning'>A floor must be present to build a wall!</span>")
+			return
+		if(locate(/obj/structure/falsewall) in T.contents)
+			to_chat(user, "<span class='warning'>There is already a false wall present!</span>")
+			return
+		to_chat(user, "<span class='notice'>You start adding [W] to [src]...</span>")
+		if(clock_do_after(user, 20, src))
+			var/brass_floor = FALSE
+			if(istype(T, /turf/simulated/floor/mineral/clockwork)) //if the floor is already brass, costs less to make(conservation of masssssss)
+				brass_floor = TRUE
+			if(W.use(2 - brass_floor))
+				T.ChangeTurf(/turf/simulated/wall/mineral/clockwork)
+				qdel(src)
+			else
+				to_chat(user, "<span class='warning'>You need more brass to make a wall!</span>")
+		return 1
+	return ..()
+
+/obj/structure/destructible/clockwork/wall_gear/deconstruct(disassembled = TRUE)
+	if(disassembled)
+		new /obj/item/stack/sheet/brass(loc, 3)
+	return ..()

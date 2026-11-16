@@ -1633,6 +1633,8 @@ Use this proc preferably at the end of an equipment loadout
 	return 0
 
 /mob/proc/Stun(amount)
+	if(clock_absorb_stun(amount)) //Vanguard, see clockcult_compat.dm
+		return
 	if(status_flags & CANSTUN)
 		stunned = max(max(stunned,amount),0) //can't go below 0, getting a low amount of stun doesn't lower your current stun
 		update_canmove()
@@ -1660,6 +1662,8 @@ Use this proc preferably at the end of an equipment loadout
 	say_mute = max(say_mute + amount,0)
 
 /mob/proc/Knockdown(amount)
+	if(clock_absorb_stun(amount)) //Vanguard, see clockcult_compat.dm
+		return
 	if(status_flags & CANKNOCKDOWN)
 		knockdown = max(max(knockdown,amount),0)
 		update_canmove()	//updates lying, canmove and icons
