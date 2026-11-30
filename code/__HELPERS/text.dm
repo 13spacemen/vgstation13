@@ -371,6 +371,13 @@ var/list/whitelist_name_diacritics_min = list(
 /proc/capitalize(var/t as text)
 	return uppertext(copytext_char(t, 1, 2)) + copytext_char(t, 2)
 
+///Returns a string with the first letter of each word capitalized
+/proc/full_capitalize(input)
+	var/list/words = splittext(input, " ")
+	for(var/i in 1 to words.len)
+		words[i] = capitalize(words[i])
+	return jointext(words, " ")
+
 //Returns only the uppercase letters of a string
 /proc/get_only_uppercase_letters(text)
 	var/result = ""

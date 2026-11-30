@@ -136,22 +136,27 @@
 	return 0
 
 /obj/effect/blob/core/proc/recruit_overmind()
-	var/list/possible_candidates = get_candidates(BLOBOVERMIND)
-	var/icon/logo_icon = icon('icons/logos.dmi', "blob-logo")
-	for(var/client/candidate in possible_candidates)
-		if(istype(candidate.eye,/obj/item/projectile/meteor/blob/core))
-			continue
-		to_chat(candidate.mob, "[bicon(logo_icon)]<span class='recruit'>A blob core is looking for someone to become its overmind. (<a href='?src=\ref[src];blob_recruit=\ref[candidate.mob]'>Apply now!</a>)</span>[bicon(logo_icon)]")
-
-/obj/effect/blob/core/Topic(href, href_list)
-	if(usr.stat != DEAD)
+	set waitfor = FALSE // Polling sleeps, and this is called from New()
+	var/list/candidates = SSpolling.poll_ghost_candidates(
+		question = "A blob core is looking for someone to become its overmind. Do you want to?",
+		role = BLOBOVERMIND,
+		check_jobban = BLOBOVERMIND,
+		poll_time = 15 SECONDS,
+		ignore_category = POLL_IGNORE_BLOB,
+		alert_pic = src,
+		role_name_text = "blob overmind",
+		chat_text_border_icon = icon('icons/logos.dmi', "blob-logo"),
+	)
+	if(overmind || QDELETED(src))
 		return
-
-	if(href_list["blob_recruit"])//We don't have time to wait for the recruiter, just grab whoever applied first!
-		if(!overmind)
-			create_overmind(usr.client)
-		else
-			to_chat(usr, "<span class='warning'>Looks like someone applied first. First arrived, first served. Better luck next time.</span>")
+	for(var/mob/candidate as anything in candidates)
+		// Gone, already on their way to become a blob, or ghosted out of a body that's still alive
+		if(!candidate.client || istype(candidate.client.eye, /obj/item/projectile/meteor/blob/core) || (candidate.mind?.current && candidate.mind.current.stat != DEAD))
+			candidates -= candidate
+	if(!length(candidates))
+		return
+	var/mob/chosen = pick(candidates)
+	create_overmind(chosen.client)
 
 /obj/effect/blob/core/attack_ghost(var/mob/user)
 	if (no_ghosts_allowed)

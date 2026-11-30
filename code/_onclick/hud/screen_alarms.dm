@@ -2,7 +2,7 @@
 
 //PUBLIC -  call these wherever you want
 
-//Proc to create or update an alert. Returns the alert if the alert is new or updated, 0 if it was thrown already
+//Proc to create or update an alert. Returns the alert if it is new or updated, the existing alert if nothing needed to change, or FALSE if an override alert is in the way
 //category is a text string. Each mob may only have one alert per category; the previous one will be replaced
 //alert_type is a type path of the actual alert to throw
 //severity is an optional number that will be placed at the end of the icon_state for this alert
@@ -10,9 +10,11 @@
 //new_master is optional and sets the alert's icon state to "template" in the ui_style icons with the master as an overlay.
 //Clicks are forwarded to master
 //override makes it so the alert is not replaced until cleared by a clear_alert with clear_override.
+//timeout_override replaces the alert type's timeout (in deciseconds). Rethrowing an alert that has a timeout resets it.
+//no_anim skips the slide-in animation.
 
-/mob/proc/throw_alert(category, alert_type, severity, obj/new_master, override = FALSE)
-	if(!category || gcDestroyed)
+/mob/proc/throw_alert(category, alert_type, severity, obj/new_master, override = FALSE, timeout_override, no_anim = FALSE)
+	if(!category || QDELETED(src))
 		return
 
 	var/obj/abstract/screen/alert/new_alert = null
@@ -28,10 +30,14 @@
 			clear_alert(category)
 			return .()
 		else if(!severity || severity == new_alert.severity)
-			if(new_alert.timeout)
-				clear_alert(category)
-				return .()
-			return FALSE
+			if(!new_alert.timeout)
+				// No need to update the existing alert
+				return new_alert
+			// Reset the timeout of the existing alert
+			var/timeout = timeout_override || initial(new_alert.timeout)
+			add_timer(new /callback(src, nameof(src::alert_timeout()), new_alert, category), timeout)
+			new_alert.timeout = world.time + timeout - world.tick_lag
+			return new_alert
 	else
 		new_alert = new alert_type()
 		new_alert.category = category
@@ -56,9 +62,20 @@
 
 	if(client && hud_used)
 		hud_used.reorganize_alerts()
-	new_alert.transform = matrix(32, 6, MATRIX_TRANSLATE)
-	animate(new_alert, transform = matrix(), time = 2.5, easing = CUBIC_EASING)
+	if(!no_anim)
+		new_alert.transform = matrix(32, 6, MATRIX_TRANSLATE)
+		animate(new_alert, transform = matrix(), time = 2.5, easing = CUBIC_EASING)
+	if(timeout_override)
+		new_alert.timeout = timeout_override
+	if(new_alert.timeout)
+		add_timer(new /callback(src, nameof(src::alert_timeout()), new_alert, category), new_alert.timeout)
+		// From here on, timeout holds the world.time at which the alert expires
+		new_alert.timeout = world.time + new_alert.timeout - world.tick_lag
 	return new_alert
+
+/mob/proc/alert_timeout(obj/abstract/screen/alert/alert, category)
+	if(alert.timeout && alerts[category] == alert && world.time >= alert.timeout)
+		clear_alert(category)
 
 // Proc to clear an existing alert.
 /mob/proc/clear_alert(category, clear_override = FALSE)
@@ -68,10 +85,15 @@
 	if(alert.override_alerts && !clear_override)
 		return FALSE
 	qdel(alert)
+	return TRUE
 
 /mob/proc/clear_all_alerts()
 	for(var/category in alerts)
 		clear_alert(category)
+
+// Proc to check for an alert
+/mob/proc/has_alert(category)
+	return !isnull(alerts[category])
 
 
 // PRIVATE = only edit, use, or override these if you're editing the system as a whole
@@ -152,20 +174,15 @@ var/global/list/screen_alarms_locs = list(
 	var/severity
 	var/mob/owner
 	var/category
-	var/timeout = null //If set to a number, this alert will clear itself after that many deciseconds
+	var/timeout = null //If set to a number, this alert will clear itself after that many deciseconds. Once thrown, holds the world.time it expires at.
 	var/override_alerts = FALSE //If it is overriding other alerts of the same type
 	var/alerttooltipstyle = null
 	var/emph = FALSE //Whether to have a flashy outline
 
 /obj/abstract/screen/alert/New()
 	..()
-	if(timeout)
-		add_timer(new /callback(src, nameof(src::qdel_self())), timeout)
 	if(emph)
 		overlays.Add(image('icons/mob/screen_alarms.dmi', icon_state = "emph_outline"))
-
-/obj/abstract/screen/alert/proc/qdel_self()
-	qdel(src)
 
 /obj/abstract/screen/alert/Destroy()
 	if(owner)
@@ -459,3 +476,147 @@ so as to remain in compliance with the most up-to-date laws."
 	var/mob/living/silicon/robot/R = usr
 	R.install_upgrade(R, /obj/item/borg/upgrade/reset)
 	qdel(src)
+
+//Candidate polling (see code/controllers/subsystem/polling.dm)
+/obj/abstract/screen/alert/poll_alert
+	name = "Looking for candidates"
+	icon_state = "template" // Set to the client's UI style in reorganize_alerts()
+	timeout = 30 SECONDS
+	/// If TRUE, shows the seconds left on the poll. The alert must be added to fast_objects for it to update.
+	var/show_time_left = FALSE
+	/// MA for maptext showing time left for poll
+	var/mutable_appearance/time_left_overlay
+	/// MA for overlay showing that you're signed up to poll
+	var/mutable_appearance/signed_up_overlay
+	/// MA for maptext overlay showing how many polls are stacked together
+	var/mutable_appearance/stacks_overlay
+	/// MA for maptext overlay showing how many candidates are signed up to a poll
+	var/mutable_appearance/candidates_num_overlay
+	/// MA for maptext overlay of poll's role name or question
+	var/mutable_appearance/role_overlay
+	/// The poll this button signs the owner up to
+	var/datum/candidate_poll/poll
+
+/obj/abstract/screen/alert/poll_alert/New()
+	..()
+	signed_up_overlay = new /mutable_appearance()
+	signed_up_overlay.icon = 'icons/mob/screen1.dmi'
+	signed_up_overlay.icon_state = "selector"
+
+/obj/abstract/screen/alert/poll_alert/Destroy()
+	fast_objects -= src
+	if(poll)
+		poll.alert_buttons -= src
+	poll = null
+	role_overlay = null
+	time_left_overlay = null
+	stacks_overlay = null
+	candidates_num_overlay = null
+	signed_up_overlay = null
+	..()
+
+/obj/abstract/screen/alert/poll_alert/proc/set_role_overlay()
+	overlays -= role_overlay
+	var/role_or_only_question = poll.role || "?"
+	role_overlay = new /mutable_appearance()
+	role_overlay.maptext = MAPTEXT("<span style='text-align: right; color: #B3E3FC; -dm-text-outline: 1px black'>[full_capitalize(role_or_only_question)]</span>")
+	role_overlay.maptext_width = 128
+	role_overlay.transform = matrix(1, 0, -128, 0, 1, 0)
+	overlays += role_overlay
+
+/obj/abstract/screen/alert/poll_alert/process()
+	if(!show_time_left)
+		fast_objects -= src
+		return
+	var/timeleft = timeout - world.time
+	if(timeleft <= 0)
+		fast_objects -= src
+		return
+	overlays -= time_left_overlay
+	time_left_overlay = new /mutable_appearance()
+	time_left_overlay.maptext = MAPTEXT("<span style='color: [(timeleft <= 10 SECONDS) ? "red" : "white"]; -dm-text-outline: 1px black'><b>[ceil(timeleft / (1 SECONDS))]</b></span>")
+	time_left_overlay.transform = matrix(1, 0, 4, 0, 1, 19)
+	overlays += time_left_overlay
+
+/obj/abstract/screen/alert/poll_alert/Click(location, control, params)
+	if(!usr || usr != owner || isnull(poll))
+		return ..()
+	var/list/modifiers = params2list(params)
+	if(modifiers["shift"])
+		return ..() // Examine
+	if(modifiers["alt"] && poll.ignoring_category)
+		set_never_round()
+		return
+	if(modifiers["ctrl"] && poll.jump_to_me)
+		jump_to_jump_target()
+		return
+	handle_sign_up()
+
+/obj/abstract/screen/alert/poll_alert/Topic(href, href_list)
+	if(usr != owner || isnull(poll))
+		return
+	if(href_list["never"])
+		set_never_round()
+		return
+	if(href_list["signup"])
+		handle_sign_up()
+		return
+	if(href_list["jump"])
+		jump_to_jump_target()
+		return
+
+/obj/abstract/screen/alert/poll_alert/proc/handle_sign_up()
+	if(owner in poll.signed_up)
+		poll.remove_candidate(owner)
+	else if(!poll.is_ignoring(owner))
+		poll.sign_up(owner)
+	update_signed_up_overlay()
+
+/obj/abstract/screen/alert/poll_alert/proc/set_never_round()
+	if(!poll.ignoring_category)
+		return
+	if(!poll.is_ignoring(owner))
+		poll.do_never_for_this_round(owner)
+		color = "red"
+		update_signed_up_overlay()
+		return
+	poll.undo_never_for_this_round(owner)
+	color = initial(color)
+
+/obj/abstract/screen/alert/poll_alert/proc/jump_to_jump_target()
+	if(!poll?.jump_to_me || !isobserver(owner))
+		return
+	var/mob/dead/observer/ghost_owner = owner
+	ghost_owner.jump_to_atom(poll.jump_to_me)
+
+/obj/abstract/screen/alert/poll_alert/proc/update_signed_up_overlay()
+	if(poll && (owner in poll.signed_up))
+		overlays |= signed_up_overlay
+	else
+		overlays -= signed_up_overlay
+
+/obj/abstract/screen/alert/poll_alert/proc/update_candidates_number_overlay()
+	overlays -= candidates_num_overlay
+	candidates_num_overlay = null
+	if(!poll || !length(poll.signed_up))
+		return
+	candidates_num_overlay = new /mutable_appearance()
+	candidates_num_overlay.maptext = MAPTEXT("<span style='text-align: right; color: aqua; -dm-text-outline: 1px black'>[length(poll.signed_up)]</span>")
+	candidates_num_overlay.transform = matrix(1, 0, -4, 0, 1, 2)
+	overlays += candidates_num_overlay
+
+/obj/abstract/screen/alert/poll_alert/proc/update_stacks_overlay()
+	overlays -= stacks_overlay
+	stacks_overlay = null
+	if(!poll)
+		return
+	var/stack_number = 1
+	for(var/datum/candidate_poll/other_poll as anything in SSpolling.currently_polling)
+		if(other_poll != poll && other_poll.poll_key == poll.poll_key && !other_poll.finished)
+			stack_number++
+	if(stack_number <= 1)
+		return
+	stacks_overlay = new /mutable_appearance()
+	stacks_overlay.maptext = MAPTEXT("<span style='color: yellow; -dm-text-outline: 1px black'>[stack_number]x</span>")
+	stacks_overlay.transform = matrix(1, 0, 3, 0, 1, 2)
+	overlays += stacks_overlay
